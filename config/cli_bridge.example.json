@@ -1,0 +1,12 @@
+{
+  "port": 11443,
+  "core_url": "http://127.0.0.1:11440",
+  "default_permission_mode": "workspace",
+  "default_timeout_sec": 14400,
+  "max_recursion_depth": 1,
+  "binary_overrides": {
+    "claude": "",
+    "codex": "",
+    "agy": ""
+  }
+}

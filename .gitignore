@@ -1,0 +1,8 @@
+bin/*.exe
+bin/*.pdb
+logs/*
+!logs/.gitkeep
+config/cli_bridge.json
+workspace/
+.tmp/
+*.tmp
