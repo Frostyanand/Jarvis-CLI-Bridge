@@ -494,22 +494,16 @@ namespace CliBridge
                 {
                     args.Add("--sandbox");
                     args.Add("read-only");
-                    args.Add("-a");
-                    args.Add("never");
                 }
                 else if (job.PermissionMode == "elevated")
                 {
                     args.Add("--sandbox");
                     args.Add("danger-full-access");
-                    args.Add("-a");
-                    args.Add("never");
                 }
                 else
                 {
                     args.Add("--sandbox");
                     args.Add("workspace-write");
-                    args.Add("-a");
-                    args.Add("never");
                 }
 
                 if (IsSafeToken(job.Model)) { args.Add("--model"); args.Add(job.Model); }
