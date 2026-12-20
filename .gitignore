@@ -6,3 +6,9 @@ config/cli_bridge.json
 workspace/
 .tmp/
 *.tmp
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
