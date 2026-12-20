@@ -752,6 +752,13 @@ namespace CliBridge
             httpCode = 200;
             int depth = 0;
             int.TryParse(Environment.GetEnvironmentVariable("JARVIS_NATIVE_CLI_DEPTH") ?? "0", out depth);
+            object depthObj;
+            if (req != null && (req.TryGetValue("recursion_depth", out depthObj) || req.TryGetValue("caller_depth", out depthObj) || req.TryGetValue("depth", out depthObj)))
+            {
+                int reqDepth;
+                if (depthObj != null && int.TryParse(depthObj.ToString(), out reqDepth) && reqDepth > depth)
+                    depth = reqDepth;
+            }
             if (depth >= _cfg.MaxRecursionDepth)
             {
                 httpCode = 409;
@@ -889,12 +896,30 @@ namespace CliBridge
                 string stdinPayload;
                 var psi = CliCommandBuilder.BuildStartInfo(spec, job, prompt, appendSys, schemaFile, inheritMcp, nextDepth, out stdinPayload);
 
+                bool cancelBeforeStart = false;
                 lock (job.SyncRoot)
                 {
-                    job.Status = "running";
-                    job.StartedUtc = DateTime.UtcNow;
-                    job.UpdatedUtc = DateTime.UtcNow;
-                    job.LastEventSummary = "Starting " + spec.Id;
+                    if (job.CancelRequested)
+                    {
+                        job.Status = "cancelled";
+                        job.FinishedUtc = DateTime.UtcNow;
+                        job.UpdatedUtc = DateTime.UtcNow;
+                        job.LastEventSummary = "Cancelled while queued";
+                        cancelBeforeStart = true;
+                    }
+                    else
+                    {
+                        job.Status = "running";
+                        job.StartedUtc = DateTime.UtcNow;
+                        job.UpdatedUtc = DateTime.UtcNow;
+                        job.LastEventSummary = "Starting " + spec.Id;
+                    }
+                }
+                if (cancelBeforeStart)
+                {
+                    PersistJobMetadata(job);
+                    AppendEvent(job, "cancelled", "Cancelled before process start", new Dictionary<string, object> { { "stage", "queued" } });
+                    return;
                 }
                 PersistJobMetadata(job);
                 AppendEvent(job, "started", "Started " + job.Backend + " in " + job.PermissionMode + " mode", new Dictionary<string, object>
@@ -907,14 +932,31 @@ namespace CliBridge
                 });
                 EnsureCoreLease();
 
+                bool cancelAfterStart = false;
                 var proc = new Process { StartInfo = psi };
                 if (!proc.Start()) throw new InvalidOperationException("Failed to start " + spec.ResolvedPath);
                 lock (job.SyncRoot)
                 {
                     job.Proc = proc;
                     job.Pid = proc.Id;
+                    cancelAfterStart = job.CancelRequested;
                 }
                 PersistJobMetadata(job);
+                if (cancelAfterStart)
+                {
+                    KillProcessTree(proc.Id);
+                    try { if (!proc.HasExited) proc.Kill(); } catch { }
+                    lock (job.SyncRoot)
+                    {
+                        job.Status = "cancelled";
+                        job.FinishedUtc = DateTime.UtcNow;
+                        job.UpdatedUtc = DateTime.UtcNow;
+                        job.LastEventSummary = "Cancelled during startup";
+                    }
+                    PersistJobMetadata(job);
+                    AppendEvent(job, "cancelled", "Cancelled during process startup", new Dictionary<string, object> { { "stage", "startup" } });
+                    return;
+                }
 
                 // Write prompt payload over UTF-8 (no BOM) stdin and close cleanly so non-interactive CLIs run to EOF.
                 using (var sw = new StreamWriter(proc.StandardInput.BaseStream, new UTF8Encoding(false)))
