@@ -1660,13 +1660,46 @@ namespace CliBridge
             }
         }
 
+        /// <summary>
+        /// Only this computer's own programs and local pages. A web page the owner happens to visit can send
+        /// requests to 127.0.0.1 (its Origin gives it away), or point its own name at this address (the Host does).
+        /// </summary>
+        private static bool IsLocalRequest(HttpListenerRequest req)
+        {
+            string origin = req.Headers["Origin"];
+            Uri from;
+            if (!string.IsNullOrEmpty(origin) &&
+                (!Uri.TryCreate(origin, UriKind.Absolute, out from) || !IsLoopbackName(from.Host))) return false;
+            string host = req.Headers["Host"] ?? "";
+            int colon = host.LastIndexOf(':');
+            if (colon > host.LastIndexOf(']')) host = host.Substring(0, colon);
+            return IsLoopbackName(host);
+        }
+
+        private static bool IsLoopbackName(string name)
+        {
+            switch ((name ?? "").ToLowerInvariant())
+            {
+                case "127.0.0.1":
+                case "localhost":
+                case "::1":
+                case "[::1]":
+                case "tauri.localhost":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private void Handle(HttpListenerContext ctx)
         {
             var req = ctx.Request;
             var res = ctx.Response;
             try
             {
-                res.AddHeader("Access-Control-Allow-Origin", "*");
+                if (!IsLocalRequest(req)) { res.StatusCode = 403; res.Close(); return; }
+                string origin = req.Headers["Origin"];
+                if (!string.IsNullOrEmpty(origin)) res.AddHeader("Access-Control-Allow-Origin", origin);
                 res.AddHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
                 res.AddHeader("Access-Control-Allow-Headers", "Content-Type");
                 if (req.HttpMethod == "OPTIONS") { res.StatusCode = 204; res.Close(); return; }
