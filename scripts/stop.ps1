@@ -17,14 +17,13 @@ if (Test-Path $pidFile) {
     }
 }
 
-foreach ($port in 11443..11449) {
-    $conns = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
-    foreach ($c in $conns) {
-        $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue
-        if ($p -and $p.ProcessName -ieq "cli-bridge") {
-            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-            $stopped = $true
-        }
+# Also any daemon started from this folder that has no PID file (START.bat reuses a running one; the MCP server can start one).
+# It cannot be found by port: it listens through Windows' HTTP.sys, so the port belongs to PID 4.
+$DaemonExe = Join-Path $ModRoot "bin\cli-bridge.exe"
+foreach ($p in (Get-Process -Name "cli-bridge" -ErrorAction SilentlyContinue)) {
+    if ($p.Path -ieq $DaemonExe) {
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        $stopped = $true
     }
 }
 Remove-Item (Join-Path $LogsDir "cli_bridge.port") -Force -ErrorAction SilentlyContinue
